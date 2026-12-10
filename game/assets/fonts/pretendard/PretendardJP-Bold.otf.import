@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://b3gm7jt47xo0n"
-path="res://.godot/imported/Pretendard-Regular.otf-182bd636265bcd954c5f39540ae23a5a.fontdata"
+uid="uid://cxnk4eba7iiix"
+path="res://.godot/imported/PretendardJP-Bold.otf-3a15b1226db148521b93f50d159ae32a.fontdata"
 
 [deps]
 
-source_file="res://assets/fonts/pretendard/Pretendard-Regular.otf"
-dest_files=["res://.godot/imported/Pretendard-Regular.otf-182bd636265bcd954c5f39540ae23a5a.fontdata"]
+source_file="res://assets/fonts/pretendard/PretendardJP-Bold.otf"
+dest_files=["res://.godot/imported/PretendardJP-Bold.otf-3a15b1226db148521b93f50d159ae32a.fontdata"]
 
 [params]
 

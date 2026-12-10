@@ -173,7 +173,7 @@ func _run() -> void:
 	# Dynamic details must translate again, while user city names stay literal.
 	dialog.set_process(false)
 	dialog.displayed_details = {"city_name": "[b]Player city[/b]", "map_size": 4096, "multiplayer": false, "funds": -2500, "year": 2042}
-	for locale in ["de", "es", "fr", "it", "ko", "pt_BR", "en"]:
+	for locale in ["de", "es", "fr", "it", "ja", "ko", "pt_BR", "en"]:
 		AppLocalization.select(locale)
 		dialog._update_details()
 		assert(dialog.preview_details.text.contains(dialog.tr("Year: %d") % 2042))
@@ -382,7 +382,7 @@ func _check_save_list() -> void:
 	cloud.account = {}
 	cloud.changed.emit()
 	assert(cloud.local_availability(paths[0]) == -1, "Signing out clears account-specific availability")
-	for locale in ["de", "es", "fr", "it", "ko", "pt_BR", "en"]:
+	for locale in ["de", "es", "fr", "it", "ja", "ko", "pt_BR", "en"]:
 		AppLocalization.select(locale)
 		list._translate()
 		assert(list.get_column_title(2) == list.tr("Date modified"))

@@ -20,6 +20,7 @@ Normal gameplay still requires the supported original assets.
 | Italian (`it`) | 2,051 | 1,747 | `dos_simcity_2000_ita/SC2000` installation |
 | French (`fr`) | 2,051 | 2,165 | `SIMCITY2K_CD_COL_FR.mdf`, Windows 95 edition |
 | Brazilian Portuguese (`pt_BR`) | 2,051 | 2,150 | Brazilian `Sc2ksepc.iso`, mixed Windows editions |
+| Japanese (`ja`) | 3,364 (full UI) | Direct CP932 import | Supplementary UI (Win95 JP SE terminology); direct import of `TEXT_JPN`/`DATA_JPN`/scenarios |
 | Korean (`ko`) | 1,723 | Imported game text | Upstream base plus supplementary Visual/Multiplayer text |
 
 English remains the source language. Counts are catalog entries, not words or
@@ -115,3 +116,12 @@ implementation and validation.
 The Classic/Expanded rules and eight metropolitan rewards use supplementary
 English source text and Codex-assisted translations into de, es, fr, it, ko
 and pt_BR. They are new expansion text, not extracted original-game strings.
+
+**Japanese:** `ja.po` covers all 3,364 current shared UI template entries via
+AI-assisted supplementary translations, aligning interface terminology with the
+Windows 95 Japanese Special Edition (`SIMCITY.EXE` and `SCURKJPN.DLL`).
+Original Japanese library, credit, newspaper (`TEXT_JPN.DAT`/`IDX`,
+`DATA_JPN.DAT`/`IDX`, including `0x5c`-escaped CP932 pairs), and scenario
+texts are decoded directly from imported game files at load/import time using
+the built-in Shift_JIS (CP932) codec, with halfwidth katakana normalized to
+fullwidth for display compatibility with Pretendard JP.

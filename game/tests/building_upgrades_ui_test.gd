@@ -26,7 +26,7 @@ func _run() -> void:
 	var bytes := document.find_chunk("XEXP").decoded_payload.duplicate()
 	BinaryData.write_u32_be(bytes, 4, 100000)
 	document.find_chunk("XEXP").set_decoded_payload(bytes)
-	for locale: String in ["en", "de", "es", "fr", "it", "ko", "pt_BR"]:
+	for locale: String in ["en", "de", "es", "fr", "it", "ja", "ko", "pt_BR"]:
 		AppLocalization.select(locale)
 		app.query_choices.open_query(Vector2i(12, 12))
 		await process_frame

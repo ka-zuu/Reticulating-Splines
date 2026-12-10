@@ -247,7 +247,7 @@ func _run() -> void:
 	assert(box.favorites.is_empty() and not box.active, "Removing the last playing favorite restores automatic music")
 	await _music_sources(box, audio, activity)
 	await _custom_music(box, audio, activity)
-	for locale in ["de", "es", "fr", "it", "ko", "pt_BR"]:
+	for locale in ["de", "es", "fr", "it", "ja", "ko", "pt_BR"]:
 		TranslationServer.add_translation(load("res://assets/localization/" + locale + ".po") as Translation)
 		TranslationServer.set_locale(locale)
 		box.open()

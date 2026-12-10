@@ -33,13 +33,24 @@ func _run() -> void:
 	assert(tr("Population: %s") % "12,345" == "인구: 12,345")
 	assert(tr("Fire", "budget") != tr("Fire"), "Fire spending and the fire disaster have different translations")
 
-	# The fallback fonts supply the Hangul glyphs of each interface font.
+	AppLocalization.select("ja")
+	assert(TranslationServer.get_locale() == "ja")
+	assert(tr("Water Pipes") != "Water Pipes")
+	assert(tr("Population: %s") % "12,345" == "人口: 12,345")
+	assert(tr("Fire", "budget") != tr("Fire"), "消防予算と火事災害で訳語を区別する")
+	assert(tr("{city} · {month} {year}").format({ "city": "東京", "month": tr("March"), "year": 2000 }) == "東京 · 2000年3月")
+	_check_multiline_and_formatted_dialogs()
+
+	# The fallback fonts supply the Hangul and Japanese glyphs of each interface font.
 	var fonts: Array[Font] = [NewspaperFonts.headline(), NewspaperFonts.body(), NewspaperFonts.interface(),
-		AppUiThemeDefinitions.build("light").default_font, AppUiThemeDefinitions.build("dark").default_font]
+		AppUiThemeDefinitions.build("light").default_font, AppUiThemeDefinitions.build("dark").default_font,
+		AppUiThemeDefinitions.build("classic_windows").default_font]
 
 	for font in fonts:
 		for character in "물펌프수도관전선도로한글시장":
 			assert(_has_char(font, character.unicode_at(0)), "%s has no Hangul" % font)
+		for character in "水発電所水道管消防署道路都市市長日本語あいうえおアイウエオ":
+			assert(_has_char(font, character.unicode_at(0)), "%s has no Japanese glyph %s" % [font, character])
 
 	# The setting keeps its value. An unknown language is English.
 	var path := "user://localization-test-%d.cfg" % OS.get_process_id()
@@ -51,6 +62,11 @@ func _run() -> void:
 	assert(AppSettingsStore.save_values(0.5, 0.5, false, path, preferences.save_options()) == OK)
 	var saved := AppSettingsStore.load_values(path)
 	assert(saved.ui_language == "ko" and saved.default_mayor_name == "한글 시장")
+	preferences.ui_language = "ja"
+	preferences.default_mayor_name = "山田市長"
+	assert(AppSettingsStore.save_values(0.5, 0.5, false, path, preferences.save_options()) == OK)
+	saved = AppSettingsStore.load_values(path)
+	assert(saved.ui_language == "ja" and saved.default_mayor_name == "山田市長")
 	assert(AppLocalization.normalize("xx") == "en")
 
 	var dialog := preload("res://src/ui/settings/app_settings_dialog.tscn").instantiate() as AppSettingsDialog
@@ -269,10 +285,13 @@ func _check_original_texts() -> void:
 	assert(german_document.serialize().data == before_switch)
 	paper.hide()
 	paper.free()
-	var scenario_document := Sc2File.load_path("res://../references/SIMCITY2000/SCENARIO/ATLANTA.SCN")
-	assert(scenario_document.is_valid())
-	var description := ScenarioState.from_document(scenario_document).opening_description()
-	assert(OriginalTextLocalization.scenario(description) != description.strip_edges())
+	# 英語版リファレンス資産がある環境のみ、実シナリオファイルの翻訳を検証する
+	var atlanta_path := ProjectSettings.globalize_path("res://../references/SIMCITY2000/SCENARIO/ATLANTA.SCN")
+	if FileAccess.file_exists(atlanta_path):
+		var scenario_document := Sc2File.load_path(atlanta_path)
+		assert(scenario_document.is_valid())
+		var description := ScenarioState.from_document(scenario_document).opening_description()
+		assert(OriginalTextLocalization.scenario(description) != description.strip_edges())
 	assert(OriginalTextLocalization.scenario("Custom description") == "Custom description")
 	AppLocalization.select("en")
 	assert(OriginalTextLocalization.text(1000, "source") == "source")

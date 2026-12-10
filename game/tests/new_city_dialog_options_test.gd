@@ -79,7 +79,7 @@ func _run() -> void:
 
 func _check_viewport_actions(dialog: NewCityTerrainDialog) -> void:
 	dialog.theme = AppUiTheme.current()
-	for locale in ["en", "de", "es", "fr", "it", "ko", "pt_BR"]:
+	for locale in ["en", "de", "es", "fr", "it", "ja", "ko", "pt_BR"]:
 		AppLocalization.select(locale)
 		dialog.size = Vector2(1280, 800) if locale == "en" else Vector2(800, 500)
 		dialog.show()

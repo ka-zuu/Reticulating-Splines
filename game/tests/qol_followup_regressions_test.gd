@@ -67,7 +67,7 @@ func _localized_checkpoint_status() -> void:
 	check(app.city_session.activate_document(document), "Activate generated checkpoint fixture")
 	app.interface.hide_main_menu()
 	var engine := app.simulation_state.simulation_engine
-	for locale in ["de", "es", "fr", "it", "ko", "pt_BR"]:
+	for locale in ["de", "es", "fr", "it", "ja", "ko", "pt_BR"]:
 		AppLocalization.select(locale)
 		app.frame.select_speed(GameSpeedController.Speed.PAUSED)
 		var speed := app.simulation_state.speed_controller.speed_name()

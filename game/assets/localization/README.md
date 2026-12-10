@@ -2,7 +2,7 @@
 
 Edit translations here. Each locale has **one PO file** containing interface,
 Visual Enhancements, Multiplayer, Quality of Life and available original-game text translations:
-`de.po`, `es.po`, `fr.po`, `it.po`, `ko.po`, `pt_BR.po`.
+`de.po`, `es.po`, `fr.po`, `it.po`, `ja.po`, `ko.po`, `pt_BR.po`.
 AppLocalization is the only catalog loader. Features use `tr()` or
 `AppLocalization.message()` for legacy feedback that arrives already formatted.
 Never translate user chat, names, file paths, network identifiers or saved values.
@@ -54,3 +54,9 @@ catalog still has 326 missing shared UI entries, explicitly marked
 to omit translations for new features. The checker tolerates only these named
 Korean gaps. No Korean original-game text edition has been supplied. Entry
 coverage does not substitute for native-speaker editorial review.
+
+Japanese (`ja.po`) provides all shared UI template entries as supplementary
+translations with AI assistance and terminology aligned to the Windows 95
+Japanese Special Edition (`SIMCITY.EXE` and `SCURKJPN.DLL`). Original Japanese
+in-game text (`TEXT_JPN.DAT`, `DATA_JPN.DAT`, and scenario CP932 chunks) is
+decoded directly when imported rather than duplicated in `ja.po`.

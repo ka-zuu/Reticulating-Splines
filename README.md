@@ -1,3 +1,25 @@
+# Reticulating Splines (日本語対応フォーク)
+
+このリポジトリは [Realm667/Reticulating-Splines](https://github.com/Realm667/Reticulating-Splines) に日本語対応とビルド自動化を追加したフォークです（作業ブランチ: `japanese-support`）。
+
+### このフォークの主な追加・変更点
+
+- **日本語 UI・フォント対応**: UI 翻訳カタログ（`game/assets/localization/ja.po`）と日本語対応フォント（`Pretendard JP`）を同梱しています。
+- **原作日本語版データの取り込み対応**: Shift_JIS（CP932）でエンコードされた原作データや新聞テキストの読み込み・取り込みに対応しています。
+- **Android ARM64 ビルド自動化と外部ストレージ権限**: GitHub Actions から ARM64 デバッグ APK をビルドできるワークフロー（`.github/workflows/rs-android.yml`）を追加し、共有ストレージ上の原作データを取り込めるよう外部ストレージ読み取り権限（`READ_EXTERNAL_STORAGE` / `MANAGE_EXTERNAL_STORAGE`）を付与しています。
+
+### ビルド・入手方法（GitHub Actions）
+
+[Actions](https://github.com/ka-zuu/Reticulating-Splines/actions) タブから `japanese-support` ブランチを指定して手動実行（`Run workflow`）し、生成された Artifact をダウンロードできます。
+
+- **Windows / Linux / macOS**: `Reticulating Splines desktop builds` → Artifact `rs-desktop-packages`
+- **Android ARM64**: `Reticulating Splines Android build` → Artifact `rs-android-arm64-debug`
+  - Android 11 以降で共有ストレージ上の原作フォルダからインポートする場合は、インストール後に端末の **設定 → アプリ → 特別なアプリアクセス → すべてのファイルへのアクセス** で Reticulating Splines を許可してください。
+
+---
+
+*以下はフォーク元（Realm667/Reticulating-Splines）の README です。*
+
 # Reticulating Splines
 
 **SimCity 2000, reimagined. Rediscover the city you remember—with new possibilities.**

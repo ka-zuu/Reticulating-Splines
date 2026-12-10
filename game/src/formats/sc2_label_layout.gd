@@ -53,7 +53,7 @@ static func read(labels: PackedByteArray, label_id: int) -> String:
 	while end < start + declared_length and labels[end] != 0:
 		end += 1
 
-	return labels.slice(start, end).get_string_from_ascii()
+	return ShiftJisCodec.decode_chunk_text(labels.slice(start, end))
 
 
 # Store `value`: 23 ASCII bytes in a legacy table, or 64 characters of UTF-8

@@ -18,15 +18,17 @@ var warnings := PackedStringArray()
 func export_pack(source: String, folder: String, pack_name: String, platform := "") -> void:
 	# The pack keeps the documented names. The source names can use a different case.
 	var files: Dictionary[String, String] = {}
+	var text_files := DataPack.find_text_files(source)
 
-	for relative: String in DataPack.REQUIRED_FILES:
-		files[relative] = Sc2ImportPath.resolve(source, relative)
+	for index in DataPack.REQUIRED_FILES.size():
+		var relative: String = DataPack.REQUIRED_FILES[index]
+		files[relative] = text_files[index] if text_files.size() == DataPack.REQUIRED_FILES.size() else Sc2ImportPath.resolve(source, relative)
 
-	for relative: String in DataPack.NEWSPAPER_FILES:
-		var path := Sc2ImportPath.find_file(source, relative)
+	var newspaper_files := DataPack.find_newspaper_files(source)
 
-		if not path.is_empty():
-			files[relative] = path
+	if newspaper_files.size() == DataPack.NEWSPAPER_FILES.size():
+		for index in DataPack.NEWSPAPER_FILES.size():
+			files[DataPack.NEWSPAPER_FILES[index]] = newspaper_files[index]
 
 	for pair in DataPack.FOLDERS:
 		var found := Sc2ImportPath.find(source, pair[0])

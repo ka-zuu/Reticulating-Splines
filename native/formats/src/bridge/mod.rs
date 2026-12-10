@@ -17,6 +17,7 @@ mod scurk_mif;
 mod scurk_pixels;
 mod scurk_print;
 mod scurk_project;
+mod shift_jis;
 mod sprite;
 mod sprite_fixes;
 mod sprite_import;

@@ -2,7 +2,7 @@
 //! article from the story type, its argument, and a seed.
 
 use sc2k_assets::data_usa::DataUsa;
-use sc2k_assets::text::johab;
+use sc2k_assets::text::{johab, shift_jis};
 use sc2k_sim::sim::random::SimRandom;
 
 pub use sc2k_assets::data_usa::EXTENDED_TOKEN_BYTES;
@@ -158,7 +158,9 @@ pub fn render_story(data: &DataUsa, story: &Story, seed: i64, names: &Names) -> 
 
     renderer.random = SimRandom::new(seed);
     let mut article_bytes = renderer.render_selected(Mode::Article)?;
-    capitalize_article(&mut article_bytes);
+    if !data.is_shift_jis {
+        capitalize_article(&mut article_bytes);
+    }
     let article = renderer.decode(&article_bytes, false);
 
     Ok(renderer.finish(headline, article))
@@ -184,6 +186,8 @@ struct Renderer<'a> {
     /// The choice of each table that a story shares between its parts, or -1.
     shared_choices: Vec<i64>,
     output: Vec<u8>,
+    pending_sjis_lead: Option<u8>,
+    pending_sjis_kana: Option<u8>,
 }
 
 impl<'a> Renderer<'a> {
@@ -207,6 +211,8 @@ impl<'a> Renderer<'a> {
             auxiliary,
             shared_choices: vec![-1; sc2k_assets::data_usa::TABLE_ENTRY_COUNT],
             output: Vec::new(),
+            pending_sjis_lead: None,
+            pending_sjis_kana: None,
         })
     }
 
@@ -222,9 +228,16 @@ impl<'a> Renderer<'a> {
 
     fn render_selected(&mut self, mode: Mode) -> Result<Vec<u8>, String> {
         self.output.clear();
+        self.pending_sjis_lead = None;
+        self.pending_sjis_kana = None;
         let count = i64::from(self.source.counts[self.story_type]);
         let phrase_id = i64::from(self.source.bases[self.story_type]) + self.random.next_u15() % count;
         self.expand_phrase(phrase_id, mode, 0)?;
+        self.flush_pending_sjis_kana()?;
+
+        if self.pending_sjis_lead.is_some() {
+            return Err("newspaper grammar contains an incomplete Shift_JIS pair".into());
+        }
 
         Ok(std::mem::take(&mut self.output))
     }
@@ -264,6 +277,12 @@ impl<'a> Renderer<'a> {
                 continue;
             }
 
+            if self.source.is_shift_jis && value != token::LITERAL && (self.pending_sjis_lead.is_some() || value == 0x7f || value >= 0x80) {
+                self.append_sjis_byte(value)?;
+                cursor += 1;
+                continue;
+            }
+
             if mode == Mode::Headline && value == token::SECTION {
                 return Ok(());
             }
@@ -271,6 +290,7 @@ impl<'a> Renderer<'a> {
             cursor = self.expand_token(phrase, cursor, mode, depth)? + 1;
         }
 
+        self.flush_sjis_before_token()?;
         Ok(())
     }
 
@@ -279,11 +299,24 @@ impl<'a> Renderer<'a> {
         let value = phrase[cursor];
 
         match value {
-            token::ARGUMENT => self.append_number(self.argument)?,
-            token::PARAGRAPH => self.append_bytes(&PARAGRAPH_BYTES)?,
-            token::CITY_NAME => self.append_text(&self.names.city.clone())?,
-            token::MAYOR_NAME => self.append_text(&self.names.mayor.clone())?,
+            token::ARGUMENT => {
+                self.flush_sjis_before_token()?;
+                self.append_number(self.argument)?;
+            }
+            token::PARAGRAPH => {
+                self.flush_sjis_before_token()?;
+                self.append_bytes(&PARAGRAPH_BYTES)?;
+            }
+            token::CITY_NAME => {
+                self.flush_sjis_before_token()?;
+                self.append_text(&self.names.city.clone())?;
+            }
+            token::MAYOR_NAME => {
+                self.flush_sjis_before_token()?;
+                self.append_text(&self.names.mayor.clone())?;
+            }
             token::TEAM_NAME => {
+                self.flush_sjis_before_token()?;
                 let team = self.names.teams.get(self.argument as usize).cloned().unwrap_or_default();
                 self.append_text(&team)?;
             }
@@ -296,8 +329,17 @@ impl<'a> Renderer<'a> {
             | token::LITERAL
             | token::SAVED_TABLE_FIRST => return self.expand_argument_token(phrase, cursor, mode, depth),
             _ => match token_phrase_id(i64::from(value)) {
-                0 => self.append_byte(value)?,
-                phrase_id => self.expand_phrase(phrase_id as i64, mode, depth + 1)?,
+                0 => {
+                    if self.source.is_shift_jis {
+                        self.append_sjis_byte(value)?;
+                    } else {
+                        self.append_byte(value)?;
+                    }
+                }
+                phrase_id => {
+                    self.flush_sjis_before_token()?;
+                    self.expand_phrase(phrase_id as i64, mode, depth + 1)?;
+                }
             },
         }
 
@@ -307,8 +349,20 @@ impl<'a> Renderer<'a> {
     /// Expand a token with one argument byte. Returns the position of its last byte.
     fn expand_argument_token(&mut self, phrase: &[u8], cursor: usize, mode: Mode, depth: usize) -> Result<usize, String> {
         let at = cursor + 1;
-        let argument = *phrase.get(at).ok_or("newspaper grammar opcode has no argument")?;
+        let Some(&argument) = phrase.get(at) else {
+            // 日本語版原盤（フレーズ 168 末尾「ワースト<n>%」）にある無エスケープ '%' を文字として出力する
+            if self.source.is_shift_jis && phrase[cursor] == token::RANDOM_NUMBER {
+                self.flush_sjis_before_token()?;
+                self.append_byte(token::RANDOM_NUMBER)?;
+                return Ok(cursor);
+            }
+            return Err("newspaper grammar opcode has no argument".into());
+        };
         let table_id = usize::from(argument);
+
+        if phrase[cursor] != token::LITERAL {
+            self.flush_sjis_before_token()?;
+        }
 
         match phrase[cursor] {
             token::RANDOM_NUMBER => {
@@ -351,6 +405,11 @@ impl<'a> Renderer<'a> {
                 self.expand_phrase(self.table_base(table_id) + self.shared_choices[table_id], mode, depth + 1)?;
             }
             _ => {
+                if self.source.is_shift_jis {
+                    self.append_sjis_byte(argument)?;
+                    return Ok(at);
+                }
+
                 let point = if self.source.is_johab { johab::code_point(phrase, at) } else { 0 };
 
                 match char::from_u32(point).filter(|_| point > 0) {
@@ -365,6 +424,72 @@ impl<'a> Renderer<'a> {
         }
 
         Ok(at)
+    }
+
+    fn flush_sjis_before_token(&mut self) -> Result<(), String> {
+        if !self.source.is_shift_jis {
+            return Ok(());
+        }
+
+        if self.pending_sjis_lead.is_some() {
+            return Err("newspaper grammar contains an incomplete Shift_JIS pair".into());
+        }
+
+        self.flush_pending_sjis_kana()
+    }
+
+    fn flush_pending_sjis_kana(&mut self) -> Result<(), String> {
+        if let Some(kana) = self.pending_sjis_kana.take()
+            && let Some((fullwidth, _)) = shift_jis::halfwidth_kana_to_fullwidth(kana, None)
+        {
+            let mut buffer = [0u8; 4];
+            let encoded = fullwidth.encode_utf8(&mut buffer);
+            self.append_bytes(encoded.as_bytes())?;
+        }
+
+        Ok(())
+    }
+
+    fn append_sjis_byte(&mut self, value: u8) -> Result<(), String> {
+        if let Some(lead) = self.pending_sjis_lead.take() {
+            let point = shift_jis::code_point(&[lead, value], 0);
+            let character = char::from_u32(point)
+                .filter(|&c| c != '\0')
+                .ok_or("newspaper grammar contains an invalid Shift_JIS pair")?;
+            let mut buffer = [0u8; 4];
+            let encoded = character.encode_utf8(&mut buffer);
+            return self.append_bytes(encoded.as_bytes());
+        }
+
+        if let Some(kana) = self.pending_sjis_kana.take() {
+            if let Some((fullwidth, true)) = shift_jis::halfwidth_kana_to_fullwidth(kana, Some(value)) {
+                let mut buffer = [0u8; 4];
+                let encoded = fullwidth.encode_utf8(&mut buffer);
+                return self.append_bytes(encoded.as_bytes());
+            }
+
+            if let Some((fullwidth, false)) = shift_jis::halfwidth_kana_to_fullwidth(kana, None) {
+                let mut buffer = [0u8; 4];
+                let encoded = fullwidth.encode_utf8(&mut buffer);
+                self.append_bytes(encoded.as_bytes())?;
+            }
+        }
+
+        if shift_jis::is_lead_byte(value) {
+            self.pending_sjis_lead = Some(value);
+            return Ok(());
+        }
+
+        if shift_jis::is_halfwidth_kana(value) {
+            self.pending_sjis_kana = Some(value);
+            return Ok(());
+        }
+
+        if value < 0x80 {
+            return self.append_byte(value);
+        }
+
+        Err("newspaper grammar contains an invalid Shift_JIS byte".into())
     }
 
     /// A number from 2 to `limit`, or 0 for a limit below 2.
@@ -401,9 +526,9 @@ impl<'a> Renderer<'a> {
         self.append_text(&(value & 0xff).to_string())
     }
 
-    /// Korean text keeps UTF-8. Other text keeps ASCII; other characters become spaces.
+    /// Korean and Shift_JIS text keep UTF-8. Other text keeps ASCII; other characters become spaces.
     fn append_text(&mut self, value: &str) -> Result<(), String> {
-        if self.source.is_johab {
+        if self.source.is_johab || self.source.is_shift_jis {
             return self.append_bytes(value.as_bytes());
         }
 
@@ -429,7 +554,7 @@ impl<'a> Renderer<'a> {
     }
 
     fn decode(&self, values: &[u8], headline: bool) -> String {
-        if self.source.is_johab {
+        if self.source.is_johab || self.source.is_shift_jis {
             return String::from_utf8_lossy(values).into_owned();
         }
 

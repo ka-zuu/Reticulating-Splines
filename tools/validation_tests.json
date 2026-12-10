@@ -1143,6 +1143,18 @@
     "lane": "product"
   },
   {
+    "id": "shift_jis_text_resource_test",
+    "script": "tests/shift_jis_text_resource_test.gd",
+    "domain": "formats",
+    "lane": "product"
+  },
+  {
+    "id": "shift_jis_newspaper_test",
+    "script": "tests/shift_jis_newspaper_test.gd",
+    "domain": "formats",
+    "lane": "product"
+  },
+  {
     "id": "localization_test",
     "script": "tests/localization_test.gd",
     "domain": "ui",

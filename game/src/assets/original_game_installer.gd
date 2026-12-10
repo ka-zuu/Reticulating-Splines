@@ -232,9 +232,20 @@ static func remove_tree(path: String) -> Error:
 static func _validate_required_files(
 	install_root: String, required_paths: Array
 ) -> AssetImportResult:
+	var text_files := DataPack.find_text_files(install_root)
+	var newspaper_files := DataPack.find_newspaper_files(install_root)
+
 	for relative_path in required_paths:
-		if not Sc2ImportPath.has_file(install_root, relative_path):
-			return AssetImportResult.failure("The selected installation is missing %s." % relative_path)
+		var relative := str(relative_path)
+
+		if relative in DataPack.REQUIRED_FILES and not text_files.is_empty():
+			continue
+
+		if relative in DataPack.NEWSPAPER_FILES and not newspaper_files.is_empty():
+			continue
+
+		if not Sc2ImportPath.has_file(install_root, relative):
+			return AssetImportResult.failure("The selected installation is missing %s." % relative)
 
 	var outcome := AssetImportResult.new()
 	outcome.ok = true

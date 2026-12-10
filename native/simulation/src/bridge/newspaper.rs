@@ -32,6 +32,10 @@ fn grammar_from(fields: &VarDictionary) -> DataUsa {
             .get("is_johab")
             .and_then(|value| value.try_to::<bool>().ok())
             .unwrap_or(false),
+        is_shift_jis: fields
+            .get("is_shift_jis")
+            .and_then(|value| value.try_to::<bool>().ok())
+            .unwrap_or(false),
     }
 }
 
@@ -42,7 +46,7 @@ pub struct NativeNewspaper {}
 
 #[godot_api]
 impl NativeNewspaper {
-    /// `{ok, error, bases, counts, offsets, grammar, is_johab}` of the
+    /// `{ok, error, bases, counts, offsets, grammar, is_johab, is_shift_jis}` of the
     /// DATA_USA data file and its index.
     #[func]
     fn parse_data_usa(data: PackedByteArray, index: PackedByteArray) -> VarDictionary {
@@ -58,6 +62,7 @@ impl NativeNewspaper {
                 result.set("offsets", &packed_ints(&offsets));
                 result.set("grammar", &PackedByteArray::from(grammar.grammar.as_slice()));
                 result.set("is_johab", grammar.is_johab);
+                result.set("is_shift_jis", grammar.is_shift_jis);
             }
             Err(error) => {
                 result.set("ok", false);

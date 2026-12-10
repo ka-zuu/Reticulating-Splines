@@ -345,7 +345,7 @@ func _text_chunk(expected_header: int) -> String:
 		while end < chunk.decoded_payload.size() and chunk.decoded_payload[end] != 0:
 			end += 1
 
-		return chunk.decoded_payload.slice(4, end).get_string_from_ascii()
+		return ShiftJisCodec.decode_chunk_text(chunk.decoded_payload.slice(4, end))
 
 	return ""
 

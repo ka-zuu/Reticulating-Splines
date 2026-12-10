@@ -59,12 +59,7 @@ static func data_root(source: Sc2ImportSource) -> String:
 				candidates.append(root)
 
 	for candidate in candidates:
-		var complete := true
-
-		for relative in DataPack.REQUIRED_FILES:
-			complete = complete and Sc2ImportPath.has_file(candidate, relative)
-
-		if complete:
+		if not DataPack.find_text_files(candidate).is_empty():
 			return candidate
 
 	return ""

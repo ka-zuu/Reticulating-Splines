@@ -60,18 +60,21 @@ func load_ui(reference_root: String) -> void:
 
 func load_text_data(reference_root: String) -> void:
 	load_original_credits(reference_root)
-	newspaper_data = NewspaperLoader.load_path(
-		reference_root.path_join("DATA/DATA_USA.DAT"),
-		reference_root.path_join("DATA/DATA_USA.IDX"),
-	)
+	var newspaper_files := DataPack.find_newspaper_files(reference_root)
+	var news_data := newspaper_files[0] if newspaper_files.size() == 2 else reference_root.path_join("DATA/DATA_USA.DAT")
+	var news_index := newspaper_files[1] if newspaper_files.size() == 2 else reference_root.path_join("DATA/DATA_USA.IDX")
+	newspaper_data = NewspaperLoader.load_path(news_data, news_index)
 
 	library_texts = {}
+	var text_files := DataPack.find_text_files(reference_root)
+	var text_data := text_files[0] if text_files.size() == 2 else reference_root.path_join("DATA/TEXT_USA.DAT")
+	var text_index := text_files[1] if text_files.size() == 2 else reference_root.path_join("DATA/TEXT_USA.IDX")
 
 	# the Macintosh has three Library pages and DOS has none
 	for resource_id: int in LibraryWindows.TEXT_RESOURCE_IDS:
 		var library_resource := TextLoader.load_ids(
-			reference_root.path_join("DATA/TEXT_USA.DAT"),
-			reference_root.path_join("DATA/TEXT_USA.IDX"),
+			text_data,
+			text_index,
 			PackedInt32Array([resource_id]),
 		)
 
@@ -81,9 +84,12 @@ func load_text_data(reference_root: String) -> void:
 
 func load_original_credits(reference_root: String) -> void:
 	original_credits = ""
+	var text_files := DataPack.find_text_files(reference_root)
+	var text_data := text_files[0] if text_files.size() == 2 else reference_root.path_join("DATA/TEXT_USA.DAT")
+	var text_index := text_files[1] if text_files.size() == 2 else reference_root.path_join("DATA/TEXT_USA.IDX")
 	var credits := TextLoader.load_ids(
-		reference_root.path_join("DATA/TEXT_USA.DAT"),
-		reference_root.path_join("DATA/TEXT_USA.IDX"),
+		text_data,
+		text_index,
 		PackedInt32Array([CREDITS_TEXT_RESOURCE_ID]),
 	)
 	if credits.ok:

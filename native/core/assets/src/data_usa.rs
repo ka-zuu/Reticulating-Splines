@@ -2,7 +2,7 @@
 //! phrase tables of each story type and the grammar text of each phrase.
 
 use crate::bytes::{read_u16_be, read_u32_be, read_u32_le};
-use crate::text::johab;
+use crate::text::{johab, shift_jis};
 
 const INDEX_RECORD_SIZE: usize = 8;
 pub const BASE_RESOURCE_ID: u32 = 1000;
@@ -12,6 +12,8 @@ pub const GRAMMAR_RESOURCE_ID: u32 = 1003;
 /// The phrase tables. A story type is the number of its table.
 pub const TABLE_ENTRY_COUNT: usize = 250;
 pub const PHRASE_COUNT: usize = 2500;
+/// 空のフレーズテーブルに使われる未使用ベース値（Win95 日本語版や DOS/Mac 原作データで使用）。
+const NO_TABLE_BASE: i32 = 0xffff;
 
 /// Resource 1004: the initial priority of each story type.
 pub const STORY_PRIORITIES: [i64; 80] = [
@@ -45,6 +47,8 @@ pub struct DataUsa {
     pub grammar: Vec<u8>,
     /// True for the Korean grammar, whose text is Johab pairs.
     pub is_johab: bool,
+    /// CP932 (Shift_JIS) の日本語版新聞文法であれば true。
+    pub is_shift_jis: bool,
 }
 
 impl DataUsa {
@@ -135,13 +139,16 @@ pub fn parse(data: &[u8], index: &[u8]) -> Result<DataUsa, String> {
             .map(|entry| i32::from(read_u16_be(bytes, entry * 2)))
             .collect::<Vec<_>>()
     };
-    let bases = table(base_bytes);
+    let mut bases = table(base_bytes);
     let counts = table(count_bytes);
     let offsets: Vec<i64> = (0..PHRASE_COUNT)
         .map(|phrase| i64::from(read_u32_be(offset_bytes, phrase * 4)))
         .collect();
 
     for table_id in 0..TABLE_ENTRY_COUNT {
+        if counts[table_id] == 0 && bases[table_id] == NO_TABLE_BASE {
+            bases[table_id] = 0;
+        }
         if (bases[table_id] + counts[table_id]) as usize > PHRASE_COUNT {
             return Err(format!("DATA_USA phrase table {table_id} is outside the offset table"));
         }
@@ -159,12 +166,16 @@ pub fn parse(data: &[u8], index: &[u8]) -> Result<DataUsa, String> {
         }
     }
 
+    let is_johab = johab::is_grammar(grammar, offset_bytes);
+    let is_shift_jis = !is_johab && shift_jis::is_grammar(grammar, offset_bytes);
+
     Ok(DataUsa {
         bases,
         counts,
         offsets,
         grammar: grammar.to_vec(),
-        is_johab: johab::is_grammar(grammar, offset_bytes),
+        is_johab,
+        is_shift_jis,
     })
 }
 
@@ -211,6 +222,25 @@ mod tests {
         assert_eq!(grammar.phrase_bytes(4), b"cd");
         assert_eq!(grammar.phrase_bytes(PHRASE_COUNT), b"");
         assert!(!grammar.is_johab);
+        assert!(!grammar.is_shift_jis);
+    }
+
+    #[test]
+    fn shift_jis_grammar_is_detected() {
+        let mut resources = grammar_resources();
+        let mut jp = b"\0".to_vec();
+        // 16文字以上の日本語フレーズ
+        for _ in 0..4 {
+            jp.extend_from_slice(&[0x93, 0xfa, 0x96, 0x7b, 0x8c, 0xea, 0x82, 0xcc, 0x90, 0x56, 0x95, 0xb7]);
+        }
+        jp.push(0);
+        resources[2].1 = vec![0; PHRASE_COUNT * 4];
+        resources[2].1[0..4].copy_from_slice(&1u32.to_be_bytes());
+        resources[3].1 = jp;
+        let (data, index) = files(&resources);
+        let parsed = parse(&data, &index).expect("valid shift_jis grammar");
+        assert!(!parsed.is_johab);
+        assert!(parsed.is_shift_jis);
     }
 
     #[test]
@@ -237,5 +267,27 @@ mod tests {
         open[3].1 = b"ab\0cd".to_vec();
         let (data, index) = files(&open);
         assert!(parse(&data, &index).unwrap_err().contains("not terminated"));
+    }
+
+    #[test]
+    fn empty_table_with_sentinel_base_is_accepted() {
+        let mut sentinel = grammar_resources();
+        // 空テーブル (count == 0) に 0xFFFF (NO_TABLE_BASE) を設定した場合は 0 に正規化される
+        sentinel[0].1[124 * 2..124 * 2 + 2].copy_from_slice(&0xffffu16.to_be_bytes());
+        let (data, index) = files(&sentinel);
+        let parsed = parse(&data, &index).expect("empty sentinel table should parse");
+        assert_eq!(parsed.bases[124], 0);
+
+        // count > 0 の 0xFFFF は範囲外エラーで拒否する
+        let mut active_sentinel = sentinel.clone();
+        active_sentinel[1].1[124 * 2..124 * 2 + 2].copy_from_slice(&1u16.to_be_bytes());
+        let (data, index) = files(&active_sentinel);
+        assert!(parse(&data, &index).unwrap_err().contains("outside the offset table"));
+
+        // count == 0 でも 0xFFFF 以外の範囲外ベース値は拒否する
+        let mut bogus_empty = grammar_resources();
+        bogus_empty[0].1[124 * 2..124 * 2 + 2].copy_from_slice(&3000u16.to_be_bytes());
+        let (data, index) = files(&bogus_empty);
+        assert!(parse(&data, &index).unwrap_err().contains("outside the offset table"));
     }
 }

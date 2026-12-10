@@ -23,6 +23,7 @@ fn grammar(story: &[u8], subphrase: &[u8], johab: bool) -> DataUsa {
         offsets: vec![0; PHRASE_COUNT],
         grammar,
         is_johab: johab,
+        is_shift_jis: false,
     };
     data.bases[STORY_TYPE as usize] = 100;
     data.counts[STORY_TYPE as usize] = 1;
@@ -144,4 +145,48 @@ fn seeds_and_tokens_follow_the_executable_tables() {
     assert_eq!([1, 4, 5, 9].map(|slot| published_seed(0, 0, 0, slot)), [49, 70, -1, -1]);
     assert_eq!(published_seed(0, 0, 6, 0), -1);
     assert_eq!([0, 1, 31, 0x20, 0x7f, 0xff, 0x17f].map(token_phrase_id), [0, 1, 31, 0, 32, 91, 32]);
+}
+
+#[test]
+fn shift_jis_escapes_halfwidth_kana_and_control_tokens_render_cleanly() {
+    // ー (81 5c 5b), 表 (95 5c 5c), 法 (96 5c 40), ミ (83 5c 7e), 無エスケープ 欲 (97 7e), 半角カナ ｱﾄﾗﾝﾀ + ﾄﾞﾙ, 短縮トークン \x01, 末尾 '%'
+    let mut phrase = vec![
+        0x81, 0x5c, 0x5b, 0x95, 0x5c, 0x5c, 0x96, 0x5c, 0x40, 0x83, 0x5c, 0x7e, 0x97, 0x7e, 0x2b,
+    ];
+    phrase.extend_from_slice(&[
+        0xb1, 0xc4, 0xd7, 0xdd, 0xc0, 0x20, 0xc4, 0xde, 0xd9, 0x20, 0x3d, 0x20, 0x7e, 0x20, 0x24, 0x20, 0x2a, 200, 0x20, 0x01, 0x25,
+    ]);
+    let mut data = grammar(&phrase, &[0x90, 0x56, 0x95, 0xb7], false);
+    data.is_shift_jis = true;
+    // フレーズ 1 に短縮トークン用 ASCII 断片を配置
+    let sub_offset = data.grammar.len() as i64;
+    data.grammar.extend_from_slice(b"Lane\0");
+    data.offsets[1] = sub_offset;
+
+    let jp_names = Names {
+        city: "東京".into(),
+        mayor: "山田".into(),
+        teams: Vec::new(),
+    };
+
+    let rendered = render_story(&data, &story(5), 42, &jp_names).expect("valid shift_jis story");
+    assert_eq!(rendered.headline, "ー表法ミ欲");
+    assert_eq!(rendered.article.trim(), "アトランタ ドル 東京 山田 5 新聞 Lane%");
+    assert_eq!(render_story(&data, &story(5), 42, &jp_names), Ok(rendered.clone()));
+
+    let headline = render_headline(&data, &story(5), 42, &jp_names).unwrap();
+    assert_eq!(headline.headline, rendered.headline);
+
+    // Shift_JIS モードでも '%' 以外の引数なし末尾オペコード ('*') はエラーになる
+    let mut bad_end = grammar(b"a+*", &[], false);
+    bad_end.is_shift_jis = true;
+    assert!(
+        render_story(&bad_end, &story(0), 42, &jp_names)
+            .unwrap_err()
+            .contains("no argument")
+    );
+
+    let mut bad = data.clone();
+    bad.grammar[1] = 0xff;
+    assert!(render_story(&bad, &story(5), 42, &jp_names).is_err());
 }

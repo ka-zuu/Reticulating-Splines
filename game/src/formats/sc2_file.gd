@@ -427,7 +427,7 @@ func city_name() -> String:
 	while end < chunk.decoded_payload.size() and chunk.decoded_payload[end] != 0:
 		end += 1
 
-	return chunk.decoded_payload.slice(1, end).get_string_from_ascii()
+	return ShiftJisCodec.decode_chunk_text(chunk.decoded_payload.slice(1, end))
 
 
 # SC2 and SCN names hold 30 ASCII bytes. An SC2X name holds 64 characters.

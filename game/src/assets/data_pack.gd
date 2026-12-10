@@ -9,6 +9,14 @@ const BUILTIN_SOURCE := "builtin:rs-data"
 const REQUIRED_FILES := ["DATA/TEXT_USA.DAT", "DATA/TEXT_USA.IDX"]
 # the DOS demo has no newspaper
 const NEWSPAPER_FILES := ["DATA/DATA_USA.DAT", "DATA/DATA_USA.IDX"]
+const TEXT_SOURCE_PAIRS := [
+	["DATA/TEXT_USA.DAT", "DATA/TEXT_USA.IDX"],
+	["DATA/TEXT_JPN.DAT", "DATA/TEXT_JPN.IDX"],
+]
+const NEWSPAPER_SOURCE_PAIRS := [
+	["DATA/DATA_USA.DAT", "DATA/DATA_USA.IDX"],
+	["DATA/DATA_JPN.DAT", "DATA/DATA_JPN.IDX"],
+]
 const FOLDERS := [["CITIES", "sc2"], ["SCENARIO", "scn"], ["SCURKART", "mif"]]
 
 var error := ""
@@ -22,6 +30,27 @@ var _toolbar_checked := false
 
 static func default_folder() -> String:
 	return MediaPack.default_folder("data")
+
+
+# テキストリソースの .DAT / .IDX ペアを探索する（英語版または日本語版）。
+static func find_text_files(root: String) -> PackedStringArray:
+	return _find_pair(root, TEXT_SOURCE_PAIRS)
+
+
+# 新聞データの .DAT / .IDX ペアを探索する（英語版または日本語版）。
+static func find_newspaper_files(root: String) -> PackedStringArray:
+	return _find_pair(root, NEWSPAPER_SOURCE_PAIRS)
+
+
+static func _find_pair(root: String, pairs: Array) -> PackedStringArray:
+	for pair in pairs:
+		var data_path := Sc2ImportPath.find_file(root, str(pair[0]))
+		var index_path := Sc2ImportPath.find_file(root, str(pair[1]))
+
+		if not data_path.is_empty() and not index_path.is_empty():
+			return PackedStringArray([data_path, index_path])
+
+	return PackedStringArray()
 
 
 static func load_folder(folder: String) -> DataPack:

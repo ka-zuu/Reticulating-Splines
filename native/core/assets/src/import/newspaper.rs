@@ -2,7 +2,7 @@
 //! converted to the Windows data files, as Sc2DataConvert.
 
 use crate::data_usa::{EXTENDED_TOKEN_BYTES, STORY_PRIORITIES};
-use crate::text::johab;
+use crate::text::{johab, shift_jis};
 
 const TEXT_RESOURCE_PREFIX: &str = "TXT";
 const NEWSPAPER_RESOURCE_PREFIX: &str = "PPDT";
@@ -10,8 +10,8 @@ pub const NEWSPAPER_IDS: [i64; 6] = [1000, 1001, 1002, 1003, 1004, 1005];
 /// The game does not read records 1004 and 1005.
 const REQUIRED_NEWSPAPER_IDS: [i64; 4] = [1000, 1001, 1002, 1003];
 /// Windows releases and demos keep the records in index and data file pairs.
-const TEXT_FILE_NAMES: [&str; 2] = ["TEXT_USA", "TEXT"];
-const NEWSPAPER_FILE_NAMES: [&str; 2] = ["DATA_USA", "DATA"];
+const TEXT_FILE_NAMES: [&str; 3] = ["TEXT_USA", "TEXT_JPN", "TEXT"];
+const NEWSPAPER_FILE_NAMES: [&str; 3] = ["DATA_USA", "DATA_JPN", "DATA"];
 const INDEX_RECORD_SIZE: usize = 8;
 pub const BASES_ID: i64 = 1000;
 pub const COUNTS_ID: i64 = 1001;
@@ -204,7 +204,7 @@ pub fn uses_shifted_tokens(records: &Records) -> bool {
     let grammar = records.bytes(GRAMMAR_ID);
     let offsets = records.bytes(OFFSETS_ID);
 
-    if johab::is_grammar(grammar, offsets) {
+    if johab::is_grammar(grammar, offsets) || shift_jis::is_grammar(grammar, offsets) {
         return false;
     }
 
@@ -234,10 +234,11 @@ pub fn uses_shifted_tokens(records: &Records) -> bool {
     shifted > windows
 }
 
-/// The first top-level `wanted` byte of a phrase, skipping opcode arguments
-/// and Johab pairs.
-fn top_level_byte(grammar: &[u8], start: usize, wanted: u8, is_johab: bool) -> Option<usize> {
+/// The first top-level `wanted` byte of a phrase, skipping opcode arguments,
+/// Johab pairs, and Shift_JIS pairs (with `0x5c` literal escapes).
+fn top_level_byte(grammar: &[u8], start: usize, wanted: u8, is_johab: bool, is_shift_jis: bool) -> Option<usize> {
     let mut cursor = start;
+    let mut pending_sjis_lead = false;
 
     while cursor < grammar.len() && grammar[cursor] != 0 {
         if is_johab && johab::code_point(grammar, cursor) > 0 {
@@ -245,11 +246,40 @@ fn top_level_byte(grammar: &[u8], start: usize, wanted: u8, is_johab: bool) -> O
             continue;
         }
 
+        if is_shift_jis {
+            if grammar[cursor] == 0x5c {
+                if let Some(&escaped) = grammar.get(cursor + 1) {
+                    if pending_sjis_lead {
+                        pending_sjis_lead = false;
+                    } else if shift_jis::is_lead_byte(escaped) {
+                        pending_sjis_lead = true;
+                    }
+                }
+                cursor += 2;
+                continue;
+            }
+
+            if pending_sjis_lead {
+                pending_sjis_lead = false;
+                cursor += 1;
+                continue;
+            }
+        }
+
         if grammar[cursor] == wanted {
             return Some(cursor);
         }
 
-        cursor += if ARGUMENT_OPCODES.contains(&grammar[cursor]) { 2 } else { 1 };
+        if ARGUMENT_OPCODES.contains(&grammar[cursor]) {
+            cursor += 2;
+            continue;
+        }
+
+        if is_shift_jis && shift_jis::is_lead_byte(grammar[cursor]) {
+            pending_sjis_lead = true;
+        }
+
+        cursor += 1;
     }
 
     None
@@ -265,6 +295,7 @@ pub fn has_headline_ends(records: &Records) -> bool {
         records.bytes(GRAMMAR_ID),
     );
     let is_johab = johab::is_grammar(grammar, offsets);
+    let is_shift_jis = !is_johab && shift_jis::is_grammar(grammar, offsets);
     let (mut stories, mut marked) = (0, 0);
 
     for (table, &priority) in STORY_PRIORITIES.iter().enumerate().take(counts.len() / 2) {
@@ -278,7 +309,7 @@ pub fn has_headline_ends(records: &Records) -> bool {
             if phrase_id * 4 + 4 <= offsets.len() {
                 stories += 1;
 
-                if top_level_byte(grammar, u32_be(offsets, phrase_id * 4), HEADLINE_END, is_johab).is_some() {
+                if top_level_byte(grammar, u32_be(offsets, phrase_id * 4), HEADLINE_END, is_johab, is_shift_jis).is_some() {
                     marked += 1;
                 }
             }
@@ -301,6 +332,7 @@ pub fn windows_newspaper(records: &Records) -> Records {
     let offsets = records.bytes(OFFSETS_ID);
     let mut grammar = records.bytes(GRAMMAR_ID).to_vec();
     let is_johab = johab::is_grammar(&grammar, offsets);
+    let is_shift_jis = !is_johab && shift_jis::is_grammar(&grammar, offsets);
 
     if bases.len() != counts.len() || !bases.len().is_multiple_of(2) || !offsets.len().is_multiple_of(4) || !has_headline_ends(records) {
         return Records::default();
@@ -315,7 +347,7 @@ pub fn windows_newspaper(records: &Records) -> Records {
 
     let shifted = uses_shifted_tokens(records);
 
-    if !is_johab {
+    if !is_johab && !is_shift_jis {
         for start in phrase_starts(offsets) {
             let mut cursor = start;
 
@@ -400,5 +432,61 @@ mod tests {
         ]);
         assert_eq!(text.0, vec![(3000, b"a".to_vec())]);
         assert_eq!(newspaper.0, vec![(1002, b"b".to_vec())]);
+    }
+
+    #[test]
+    fn shift_jis_records_preserve_bytes_and_skip_shifted_conversion() {
+        // TEXT_JPN / DATA_JPN のようなファイルペアを検出し、新聞文法を改変せず保持する
+        let mut text_data = Vec::new();
+        let mut text_index = Vec::new();
+        text_index.extend_from_slice(&128u32.to_le_bytes());
+        text_index.extend_from_slice(&0u32.to_le_bytes());
+        text_data.extend_from_slice(b"Credits\0");
+        let (tx_dat, tx_idx) = (text_data, text_index);
+
+        let mut phrase = vec![0u8];
+        for _ in 0..4 {
+            phrase.extend_from_slice(&[0x93, 0xfa, 0x96, 0x7b, 0x8c, 0xea, 0x82, 0xcc, 0x90, 0x56, 0x95, 0xb7]);
+        }
+        phrase.extend_from_slice(&[0x81, 0x5c, 0x5b, 0x2b, 0x2d, 0x95, 0x5c, 0x5c, 0x00]);
+        let mut offsets = vec![0u8; 4 * crate::data_usa::PHRASE_COUNT];
+        offsets[0..4].copy_from_slice(&1u32.to_be_bytes());
+        let bases = vec![0u8; 2 * crate::data_usa::TABLE_ENTRY_COUNT];
+        let mut counts = vec![0u8; 2 * crate::data_usa::TABLE_ENTRY_COUNT];
+        // テーブル 2 にフレーズ 0 (1文字以上 + '+' を含む) を割り当て
+        counts[2 * 2 + 1] = 1;
+        let mut np_records = Records::default();
+        np_records.keep(BASES_ID, &bases);
+        np_records.keep(COUNTS_ID, &counts);
+        np_records.keep(OFFSETS_ID, &offsets);
+        np_records.keep(GRAMMAR_ID, &phrase);
+        let (np_dat, np_idx) = resource_files(&np_records);
+
+        let (found_text, found_paper) = find_records(&[
+            SourceRecord {
+                name: "TEXT_JPN.DAT".into(),
+                bytes: tx_dat,
+                ..SourceRecord::default()
+            },
+            SourceRecord {
+                name: "TEXT_JPN.IDX".into(),
+                bytes: tx_idx,
+                ..SourceRecord::default()
+            },
+            SourceRecord {
+                name: "DATA_JPN.DAT".into(),
+                bytes: np_dat,
+                ..SourceRecord::default()
+            },
+            SourceRecord {
+                name: "DATA_JPN.IDX".into(),
+                bytes: np_idx,
+                ..SourceRecord::default()
+            },
+        ]);
+        assert!(found_text.has(128));
+        assert!(!uses_shifted_tokens(&found_paper));
+        let converted = windows_newspaper(&found_paper);
+        assert_eq!(converted.bytes(GRAMMAR_ID), phrase.as_slice());
     }
 }

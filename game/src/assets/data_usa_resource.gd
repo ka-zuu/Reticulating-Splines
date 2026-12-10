@@ -11,6 +11,7 @@ var counts := PackedInt32Array()
 var offsets := PackedInt32Array()
 var grammar := PackedByteArray()
 var is_johab := false
+var is_shift_jis := false
 var load_error := ""
 
 
@@ -52,3 +53,4 @@ func _load(data_path: String, index_path: String) -> void:
 	offsets = parsed.offsets
 	grammar = parsed.grammar
 	is_johab = parsed.is_johab
+	is_shift_jis = parsed.is_shift_jis

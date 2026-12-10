@@ -290,8 +290,8 @@ impl Document {
 
         let end = data[1..].iter().position(|byte| *byte == 0).map_or(data.len(), |offset| offset + 1);
 
-        // each byte is one Latin-1 character
-        data[1..end].iter().map(|byte| char::from(*byte)).collect()
+        // 日本語 Shift_JIS チャンクはデコードし、ASCII / Latin-1 はそのまま維持する
+        sc2k_assets::text::shift_jis::decode_chunk_text(&data[1..end])
     }
 
     /// SC2 and SCN names hold 30 ASCII bytes. An SC2X name holds 64 characters.

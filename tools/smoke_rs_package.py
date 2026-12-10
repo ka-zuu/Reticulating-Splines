@@ -23,7 +23,7 @@ def digest(path):
 def verify_files(folder):
     checked = 0
     listed = set()
-    for line in (folder / "SHA256SUMS.txt").read_text().splitlines():
+    for line in (folder / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
         expected, name = line.split("  ", 1)
         relative = PurePosixPath(name)
         if relative.is_absolute() or ".." in relative.parts or ":" in name or "\\" in name:
@@ -60,7 +60,7 @@ def smoke(packages, platform, output):
         if os.environ.get("GITHUB_ACTIONS") != "true" or user_data.exists():
             raise ValueError("macOS smoke requires a fresh disposable GitHub runner profile")
     output.mkdir(parents=True, exist_ok=False)
-    info = json.loads((packages / "build-info.json").read_text())
+    info = json.loads((packages / "build-info.json").read_text(encoding="utf-8"))
     suffix = ".dmg" if platform.startswith("macos") else ".zip" if platform.startswith("windows") else ".tar.gz"
     name = f"ReticulatingSplines-{info['label']}-{platform}{suffix}"
     archive = packages / name
@@ -106,10 +106,10 @@ def smoke(packages, platform, output):
             check(binary, ["--quit-after", "600"], env, output / "startup.log")
             if platform.startswith("macos"):
                 subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
-            (output / "packs.log").write_text("PASS: supplied manifests and every referenced media file are present; startup uses a fresh profile\n")
+            (output / "packs.log").write_text("PASS: supplied manifests and every referenced media file are present; startup uses a fresh profile\n", encoding="utf-8")
             (output / "verification.json").write_text(json.dumps(dict(result="PASS", platform=platform,
                 host=sys.platform, commit=info['commit'], version=info['version'], archive=name,
-                sha256=digest(archive), files_verified=count, startup="PASS", replacement_packs="PASS: manifest references and payload hashes"), indent=2) + "\n")
+                sha256=digest(archive), files_verified=count, startup="PASS", replacement_packs="PASS: manifest references and payload hashes"), indent=2) + "\n", encoding="utf-8")
         finally:
             if mount is not None and mount.exists():
                 subprocess.run(["hdiutil", "detach", str(mount)], check=True)

@@ -6,13 +6,16 @@
 
 - **日本語 UI・フォント対応**: UI 翻訳カタログ（`game/assets/localization/ja.po`）と日本語対応フォント（`Pretendard JP`）を同梱し、初期言語を日本語（`ja`）に設定しています。
 - **原作日本語版データの取り込み対応**: Shift_JIS（CP932）でエンコードされた原作データや新聞テキストの読み込み・取り込みに対応しています。
+- **Windows ビルド自動化（macOS ランナー非依存）**: macOS ランナーの混雑に左右されず Windows ランナーのみでパッケージング・起動確認まで行う専用ワークフロー（`.github/workflows/rs-windows.yml`）を追加しています。
 - **Android ARM64 ビルド自動化と外部ストレージ権限**: GitHub Actions から ARM64 デバッグ APK をビルドできるワークフロー（`.github/workflows/rs-android.yml`）を追加し、共有ストレージ上の原作データを取り込めるよう外部ストレージ読み取り権限（`READ_EXTERNAL_STORAGE` / `MANAGE_EXTERNAL_STORAGE`）を付与しています。
 
 ### ビルド・入手方法（GitHub Actions）
 
 [Actions](https://github.com/ka-zuu/Reticulating-Splines/actions) タブから `japanese-support` ブランチを指定して手動実行（`Run workflow`）し、生成された Artifact をダウンロードできます。
 
-- **Windows / Linux / macOS**: `Reticulating Splines desktop builds` → Artifact `rs-desktop-packages`
+- **Windows（推奨・macOS ランナー非依存）**: `Reticulating Splines Windows build` → Artifact `rs-windows-packages`
+  - 標準では `windows-x64` のみをビルドします。必要に応じてワークフロー実行時の `include_arm64` を有効にすることで Windows ARM64 版も同時にビルドできます。
+- **Windows / Linux / macOS（全デスクトップ一括）**: `Reticulating Splines desktop builds` → Artifact `rs-desktop-packages`
 - **Android ARM64**: `Reticulating Splines Android build` → Artifact `rs-android-arm64-debug`
   - Android 11 以降で共有ストレージ上の原作フォルダからインポートする場合は、初回インポート確認やファイル選択時に自動で **すべてのファイルへのアクセス** 設定画面が開くので、Reticulating Splines を許可してアプリに戻ってください（端末の **設定 → アプリ → 特別なアプリアクセス → すべてのファイルへのアクセス** から事前設定も可能です）。
 

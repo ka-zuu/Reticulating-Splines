@@ -274,6 +274,19 @@ class PackageTest(unittest.TestCase):
                 self.assertEqual((folder / 'licenses/fluidr3mono/NOTICE.txt').is_file(), linux, platform)
                 self.assertEqual((folder / packages.SOUNDFONT[2]).is_file(), linux, platform)
 
+    def test_only_macos_packages_require_darwin_host(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            existing_output = Path(temporary) / 'existing-output'
+            existing_output.mkdir()
+            for host in ('win32', 'linux'):
+                with patch.object(packages.sys, 'platform', host):
+                    for selection in (None, ['macos']):
+                        with self.assertRaisesRegex(ValueError, 'macOS packaging requires macOS'):
+                            packages.build(existing_output, 'test', 'godot', Path('native'), selection)
+                    # macOS 以外の対象ではホスト OS や Apple 署名チェックで弾かれず出力作成段階へ進む
+                    with self.assertRaises(FileExistsError):
+                        packages.build(existing_output, 'test', 'godot', Path('native'), ['windows-x64'])
+
 
 class DiskImageTest(unittest.TestCase):
     # usage lines of `diskutil image create from --help` on the macOS 15 runner and on macOS 27

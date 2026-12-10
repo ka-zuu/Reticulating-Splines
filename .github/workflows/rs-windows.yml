@@ -1,0 +1,281 @@
+name: Reticulating Splines Windows build
+run-name: RS Windows build (${{ github.ref_name }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      include_arm64:
+        description: Windows ARM64 パッケージも同時にビルドする（通常は false で x64 のみ）
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  native-x64:
+    name: Build native libraries (windows-x86_64)
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Restore the Rust build cache
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: native
+      - name: Build the package libraries
+        run: python tools/build_native.py --package
+      - name: Save the libraries
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: native-windows-x86_64
+          # 共通祖先 game/bin/ をストリップさせるため 5 モジュールをすべて列挙する
+          path: |
+            game/bin/opensc2k_simulation/windows-x86_64/*
+            game/bin/opensc2k_rendering/windows-x86_64/*
+            game/bin/opensc2k_formats/windows-x86_64/*
+            game/bin/opensc2k_audio/windows-x86_64/*
+            game/bin/opensc2k_scripting/windows-x86_64/*
+          if-no-files-found: error
+          retention-days: 1
+
+  native-arm64:
+    if: ${{ inputs.include_arm64 }}
+    name: Build native libraries (windows-arm64)
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+          architecture: arm64
+      - name: Restore the Rust build cache
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: native
+      - name: Build the package libraries
+        run: python tools/build_native.py --package
+      - name: Save the libraries
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: native-windows-arm64
+          # 共通祖先 game/bin/ をストリップさせるため 5 モジュールをすべて列挙する
+          path: |
+            game/bin/opensc2k_simulation/windows-arm64/*
+            game/bin/opensc2k_rendering/windows-arm64/*
+            game/bin/opensc2k_formats/windows-arm64/*
+            game/bin/opensc2k_audio/windows-arm64/*
+            game/bin/opensc2k_scripting/windows-arm64/*
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    name: Build Windows packages
+    needs: [native-x64, native-arm64]
+    # include_arm64=false で native-arm64 が skipped になってもパッケージングを実行する
+    if: ${{ !cancelled() && needs.native-x64.result == 'success' && (needs.native-arm64.result == 'success' || needs.native-arm64.result == 'skipped') }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Install Godot 4.7.2 and Windows export templates
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '4.7.2'
+          $base = "https://github.com/godotengine/godot/releases/download/${version}-stable"
+          $staging = Join-Path $env:RUNNER_TEMP "godot-${version}"
+          New-Item -ItemType Directory -Force -Path $staging | Out-Null
+
+          curl.exe --fail --location --retry 5 --retry-all-errors `
+            "$base/Godot_v${version}-stable_win64.exe.zip" -o "$staging\engine.zip"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          curl.exe --fail --location --retry 5 --retry-all-errors `
+            "$base/Godot_v${version}-stable_export_templates.tpz" -o "$staging\templates.tpz"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          @'
+          import hashlib
+          import os
+          from pathlib import Path
+          import subprocess
+          import zipfile
+
+          staging = Path(os.environ['RUNNER_TEMP']) / 'godot-4.7.2'
+          expected = {
+              'engine.zip': '731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953',
+              'templates.tpz': 'f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011',
+          }
+          for name, digest in expected.items():
+              actual = hashlib.sha256((staging / name).read_bytes()).hexdigest()
+              if actual != digest:
+                  raise SystemExit(f'{name}: SHA-256 mismatch: {actual} != {digest}')
+
+          engine_dir = staging / 'engine'
+          engine_dir.mkdir(parents=True, exist_ok=True)
+          with zipfile.ZipFile(staging / 'engine.zip') as zf:
+              zf.extractall(engine_dir)
+
+          # GUI 版 .exe は標準出力を返さないため、必ずコンソールラッパー *_console.exe を使用する
+          console_exes = list(engine_dir.rglob('*_console.exe'))
+          if len(console_exes) != 1:
+              raise SystemExit(f'Expected 1 *_console.exe, found: {console_exes}')
+          console_exe = console_exes[0]
+
+          # Expand-Archive は .tpz を拒否するため Python の zipfile で必要なテンプレートを抽出する
+          templates_dir = Path(os.environ['APPDATA']) / 'Godot' / 'export_templates' / '4.7.2.stable'
+          templates_dir.mkdir(parents=True, exist_ok=True)
+          targets = {
+              'templates/windows_release_x86_64.exe',
+              'templates/windows_release_arm64.exe',
+              'templates/version.txt',
+          }
+          with zipfile.ZipFile(staging / 'templates.tpz') as zf:
+              missing = targets - set(zf.namelist())
+              if missing:
+                  raise SystemExit(f'Missing template entries: {sorted(missing)}')
+              for member in sorted(targets):
+                  (templates_dir / Path(member).name).write_bytes(zf.read(member))
+
+          (staging / 'engine.zip').unlink()
+          (staging / 'templates.tpz').unlink()
+
+          with Path(os.environ['GITHUB_ENV']).open('a', encoding='utf-8') as env_file:
+              env_file.write(f'GODOT_BIN={console_exe}\n')
+
+          subprocess.run([str(console_exe), '--version'], check=True)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Collect native libraries
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          pattern: native-*
+          path: local/native
+          merge-multiple: true
+      - name: Check release helpers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m unittest discover -s tools -p test_rs_release.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s tools -p test_release_automation.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build Windows packages
+        shell: pwsh
+        env:
+          INCLUDE_ARM64: ${{ inputs.include_arm64 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          @'
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+
+          text = Path('game/project.godot').read_text(encoding='utf-8')
+          label = re.search(r'^config/version="([^"]+)"', text, re.M).group(1)
+          command = [
+              sys.executable,
+              'tools/build_desktop_release.py',
+              '--output', 'local/packages',
+              '--label', label,
+              '--godot', os.environ['GODOT_BIN'],
+              '--native', 'local/native',
+              '--platform', 'windows-x64',
+          ]
+          if os.environ.get('INCLUDE_ARM64') == 'true':
+              command += ['--platform', 'windows-arm64']
+          command.append('--reticulating-splines')
+          subprocess.run(command, check=True)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Save packages
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: rs-windows-packages
+          path: local/packages/*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  smoke-x64:
+    name: Start packaged application (windows-x64 / windows-2025)
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: rs-windows-packages
+          path: local/packages
+      - name: Verify archive and start with an isolated profile
+        run: python tools/smoke_rs_package.py --packages local/packages --platform windows-x64 --output local/smoke
+      - name: Save package verification
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: rs-smoke-windows-x64-windows-2025
+          path: local/smoke/*
+          retention-days: 7
+
+  smoke-arm64:
+    name: Start packaged application (windows-arm64 / windows-11-arm)
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' && inputs.include_arm64 }}
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+          architecture: arm64
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: rs-windows-packages
+          path: local/packages
+      - name: Verify archive and start with an isolated profile
+        run: python tools/smoke_rs_package.py --packages local/packages --platform windows-arm64 --output local/smoke
+      - name: Save package verification
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: rs-smoke-windows-arm64-windows-11-arm
+          path: local/smoke/*
+          retention-days: 7

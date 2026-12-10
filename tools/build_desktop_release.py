@@ -323,16 +323,17 @@ def make_disk_image(folder, volume, image):
 
 
 def build(output, label, godot, native, platforms=None, require_notarization=False, reticulating_splines=False):
-    if sys.platform != 'darwin':
-        raise ValueError('Desktop packaging requires macOS to create and sign the app and DMG')
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.+-]{0,79}', label):
         raise ValueError('Invalid package label')
     selected = selected_packages(platforms)
+    macos = any(platform.startswith('macos') for platform, _, _ in selected)
+    # macOS パッケージの署名と DMG 作成のみ macOS ホストを必須とする
+    if macos and sys.platform != 'darwin':
+        raise ValueError('macOS packaging requires macOS to create and sign the app and DMG')
     product = 'ReticulatingSplines' if reticulating_splines else 'OpenSC2K'
     display = 'Reticulating Splines' if reticulating_splines else 'OpenSC2K'
     if reticulating_splines:
         selected = [(platform, preset, binary.replace('OpenSC2K', product)) for platform, preset, binary in selected]
-    macos = any(platform.startswith('macos') for platform, _, _ in selected)
     identity, notary = signing_identity(), notary_arguments()
     if macos:
         check_signing(identity, notary, require_notarization)
@@ -353,13 +354,13 @@ def build(output, label, godot, native, platforms=None, require_notarization=Fal
             stream.extractall(source, filter='data')
         project = source / 'game'
         install_native(native, project, [platform for platform, _, _ in selected])
-        settings = (project / 'project.godot').read_text()
+        settings = (project / 'project.godot').read_text(encoding='utf-8')
         version = re.search(r'^config/version="([^"]+)"', settings, re.M).group(1)
         # the headless renderer stores textures without a lock, so parallel
         # importers can lose a texture and fail the import with an engine error
         if '[editor]' in settings:
             raise ValueError('project.godot has an [editor] section; merge the import thread setting into it')
-        (project / 'project.godot').write_text(settings + '\n[editor]\n\nimport/use_multiple_threads=false\n')
+        (project / 'project.godot').write_text(settings + '\n[editor]\n\nimport/use_multiple_threads=false\n', encoding='utf-8')
         checked_godot(godot, project, '--editor', '--import')
         packages = []
         source_zip = write_fluidsynth_source(output / f'{product}-{label}-fluidsynth-source.zip', work)
@@ -376,7 +377,7 @@ def build(output, label, godot, native, platforms=None, require_notarization=Fal
                 expected_library = NATIVE_PLATFORMS[platform][2].format(module).replace('OpenSC2K.app', product + '.app')
                 assert (folder / expected_library).is_file(), f'{platform} lacks native {module}'
             assert (folder / FLUIDSYNTH[platform][1].replace('OpenSC2K.app', product + '.app')).is_file(), f'{platform} lacks FluidSynth'
-            (folder / 'VERSION.txt').write_text(f'{display} {version}\nBuild: {label}\nCommit: {commit}\nGodot: {engine}\n')
+            (folder / 'VERSION.txt').write_text(f'{display} {version}\nBuild: {label}\nCommit: {commit}\nGodot: {engine}\n', encoding='utf-8')
             if reticulating_splines:
                 rs_release_assets.install(source, folder, platform, source_zip)
                 if not platform.startswith('macos'):
@@ -423,13 +424,13 @@ def build(output, label, godot, native, platforms=None, require_notarization=Fal
             packages.append(package)
         packages.append(source_zip)
     hashes = {path.name: sha256(path) for path in packages}
-    (output / 'SHA256SUMS.txt').write_text(''.join(f'{value}  {name}\n' for name, value in sorted(hashes.items())))
+    (output / 'SHA256SUMS.txt').write_text(''.join(f'{value}  {name}\n' for name, value in sorted(hashes.items())), encoding='utf-8')
     signing = None
     if macos:
         signing = dict(identity=identity, notarized=notary is not None)
     (output / 'build-info.json').write_text(json.dumps(dict(version=version, label=label, commit=commit,
                                                           engine=engine, macos_signing=signing, sha256=hashes),
-                                                     indent=2) + '\n')
+                                                     indent=2) + '\n', encoding='utf-8')
 
 
 def main():

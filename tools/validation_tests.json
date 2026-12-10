@@ -113,6 +113,12 @@
     "lane": "product"
   },
   {
+    "id": "android_storage_permission_test",
+    "script": "tests/android_storage_permission_test.gd",
+    "domain": "ui",
+    "lane": "product"
+  },
+  {
     "id": "cloud_credentials_test",
     "script": "tests/cloud_credentials_test.gd",
     "domain": "ui",

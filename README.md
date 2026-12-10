@@ -14,7 +14,7 @@
 
 - **Windows / Linux / macOS**: `Reticulating Splines desktop builds` → Artifact `rs-desktop-packages`
 - **Android ARM64**: `Reticulating Splines Android build` → Artifact `rs-android-arm64-debug`
-  - Android 11 以降で共有ストレージ上の原作フォルダからインポートする場合は、インストール後に端末の **設定 → アプリ → 特別なアプリアクセス → すべてのファイルへのアクセス** で Reticulating Splines を許可してください。
+  - Android 11 以降で共有ストレージ上の原作フォルダからインポートする場合は、初回インポート確認やファイル選択時に自動で **すべてのファイルへのアクセス** 設定画面が開くので、Reticulating Splines を許可してアプリに戻ってください（端末の **設定 → アプリ → 特別なアプリアクセス → すべてのファイルへのアクセス** から事前設定も可能です）。
 
 ---
 

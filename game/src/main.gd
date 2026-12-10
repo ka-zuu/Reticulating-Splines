@@ -128,6 +128,7 @@ func _ready() -> void:
 	# earlier linear default for the application contents
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	add_child(preload("res://src/ui/shared/file_dialog_history.gd").new())
+	add_child(AndroidStoragePermissionGuard.new())
 	add_child(WindowPixelFit.new())
 	add_child(AppTooltips.new())
 	hover_focus = HoverFocusRouter.new()

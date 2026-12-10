@@ -107,6 +107,7 @@ func open(categories := PackedStringArray()) -> void:
 	browser.theme = AppUiTheme.file_dialog()
 	popup_centered(Vector2i(720, 520))
 	source_edit.grab_focus()
+	AndroidStoragePermission.request_external_storage_access()
 
 
 func selected_categories() -> PackedStringArray:

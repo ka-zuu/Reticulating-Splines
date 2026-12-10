@@ -1,0 +1,144 @@
+name: Reticulating Splines Android build
+run-name: RS Android build (${{ github.ref_name }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      dummy_audio:
+        description: テスト用の無音 APK (--dummy-audio) を作成する（通常は false）
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Build Android ARM64 APK (debug)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+
+      - name: Restore the Rust build cache
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: native
+
+      # Linux ホスト向けネイティブビルドに ALSA ヘッダ、Android FluidSynth ビルドに Ninja が必要
+      - name: Install system build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev ninja-build
+
+      # Android NDK r28b (28.1.13356709) を用意（プリインストール済みなら再利用）
+      - name: Ensure Android NDK r28b is installed
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          ndk="$sdk/ndk/28.1.13356709"
+          if [ ! -d "$ndk" ]; then
+            yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.1.13356709"
+          fi
+          echo "ANDROID_SDK_PATH=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          df -h
+
+      # Godot インポート時にホスト (linux-x86_64) 用 GDExtension が必要
+      - name: Build host native libraries (linux-x86_64)
+        run: python tools/build_native.py --package
+
+      # Android ARM64 用ネイティブ拡張と FluidSynth をクロスビルド
+      - name: Build Android ARM64 native libraries
+        run: python tools/build_android_native.py --ndk "$ANDROID_NDK_HOME"
+
+      # Godot 4.7.2 (Linux) と Android エクスポートテンプレートを取得
+      - name: Install Godot 4.7.2 and Android export templates
+        run: |
+          set -euo pipefail
+          version=4.7.2
+          base="https://github.com/godotengine/godot/releases/download/${version}-stable"
+          staging="${RUNNER_TEMP}/godot-${version}"
+          mkdir -p "$staging/templates"
+          curl --fail --location --retry 5 --retry-all-errors \
+            "$base/Godot_v${version}-stable_linux.x86_64.zip" -o "$staging/engine.zip"
+          curl --fail --location --retry 5 --retry-all-errors \
+            "$base/Godot_v${version}-stable_export_templates.tpz" -o "$staging/templates.tpz"
+          (
+            cd "$staging"
+            sha256sum --check <<'SUMS'
+          f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011  templates.tpz
+          SUMS
+          )
+          unzip -o "$staging/engine.zip" -d "$staging"
+          unzip -j -o "$staging/templates.tpz" \
+            'templates/android_debug.apk' \
+            'templates/android_release.apk' \
+            -d "$staging/templates"
+          # ディスク容量節約のためダウンロードしたアーカイブを削除
+          rm -f "$staging/engine.zip" "$staging/templates.tpz"
+          chmod +x "$staging/Godot_v${version}-stable_linux.x86_64"
+          echo "GODOT_BIN=$staging/Godot_v${version}-stable_linux.x86_64" >> "$GITHUB_ENV"
+          echo "GODOT_TEMPLATES=$staging/templates" >> "$GITHUB_ENV"
+          "$staging/Godot_v${version}-stable_linux.x86_64" --version
+
+      # デバッグ署名用の一時 keystore を生成して APK をエクスポート
+      - name: Export Android ARM64 debug APK
+        run: |
+          set -euo pipefail
+          java_home="${JAVA_HOME_17_X64:-${JAVA_HOME:?}}"
+          keystore="${RUNNER_TEMP}/debug.keystore"
+          "$java_home/bin/keytool" -genkeypair -v \
+            -keystore "$keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$keystore"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_USER="androiddebugkey"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD="android"
+          extra_args=()
+          if [ "${{ inputs.dummy_audio }}" = "true" ]; then
+            extra_args+=(--dummy-audio)
+          fi
+          python tools/build_android_release.py \
+            --godot "$GODOT_BIN" \
+            --work "${RUNNER_TEMP}/android-work" \
+            --output "${RUNNER_TEMP}/android-output" \
+            --sdk "$ANDROID_SDK_PATH" \
+            --java "$java_home" \
+            --templates "$GODOT_TEMPLATES" \
+            --debug \
+            "${extra_args[@]}"
+          ls -lh "${RUNNER_TEMP}/android-output"
+
+      # エクスポート失敗時に Godot のログを確認できるように出力
+      - name: Print Godot export logs on failure
+        if: failure()
+        run: |
+          for log in "${RUNNER_TEMP}/android-work/import.log" "${RUNNER_TEMP}/android-work/export.log"; do
+            if [ -f "$log" ]; then
+              echo "===== $log ====="
+              tail -n 200 "$log"
+            fi
+          done
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: rs-android-arm64-debug
+          path: |
+            ${{ runner.temp }}/android-output/*.apk
+            ${{ runner.temp }}/android-output/android-build-info.json
+          if-no-files-found: error
+          retention-days: 14

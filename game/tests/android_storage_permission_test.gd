@@ -8,11 +8,17 @@ class MockEnv:
 	var jni_ref: WeakRef
 
 	func isExternalStorageManager() -> Variant:
+		var jni_obj: Variant = jni_ref.get_ref() if jni_ref != null else null
+
 		if throw_on_query:
-			var jni_obj: Variant = jni_ref.get_ref() if jni_ref != null else null
 			if jni_obj != null:
 				jni_obj.exception = "SecurityException"
 			return false
+
+		# 実機の JavaClass::_call_method と同様に、正常呼び出し時は Java 例外状態をクリアする
+		if jni_obj != null:
+			jni_obj.exception = null
+
 		return external_storage_manager
 
 
@@ -161,7 +167,9 @@ func _test_non_android_defaults() -> void:
 
 func _test_android_11_or_newer() -> void:
 	var mocks := _setup_android_mocks(33)
+	var jni: MockJni = mocks.jni
 	var env: MockEnv = mocks.env
+	var version: MockVersion = mocks.version
 	var activity: MockLauncher = mocks.activity
 	var context: MockLauncher = mocks.context
 	var runtime: MockRuntime = mocks.runtime
@@ -171,6 +179,28 @@ func _test_android_11_or_newer() -> void:
 	assert(AndroidStoragePermission.has_external_storage_access())
 	assert(not AndroidStoragePermission.request_external_storage_access())
 	assert(activity.started_intents.is_empty())
+
+	# Godot の JavaClassWrapper は jboolean を int (1/0) で返すため、1 のときも許可済み扱いになる
+	env.external_storage_manager = 1
+	assert(AndroidStoragePermission.has_external_storage_access())
+	assert(not AndroidStoragePermission.request_external_storage_access())
+	assert(activity.started_intents.is_empty())
+
+	# 直前の他処理で残った Java 例外があっても wrap / get に引きずられず 1 を許可済みと判定できる
+	jni.exception = "StaleException"
+	assert(AndroidStoragePermission.has_external_storage_access())
+	assert(not AndroidStoragePermission.request_external_storage_access())
+	assert(activity.started_intents.is_empty())
+
+	# jboolean の 0 は未許可扱いとなり、設定画面 Intent が発行される
+	env.external_storage_manager = 0
+	assert(not AndroidStoragePermission.has_external_storage_access())
+	assert(AndroidStoragePermission.request_external_storage_access())
+	assert(activity.started_intents.size() == 1)
+	var zero_intent: MockIntent = activity.started_intents[0]
+	assert(zero_intent.action == AndroidStoragePermission.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+	assert(zero_intent.data == "package:com.realm667.reticulatingsplines")
+	activity.started_intents.clear()
 
 	# 未許可の場合はアプリ専用の「すべてのファイルへのアクセス」画面を開く
 	env.external_storage_manager = false
@@ -202,6 +232,25 @@ func _test_android_11_or_newer() -> void:
 	var context_intent: MockIntent = context.started_intents[0]
 	assert(context_intent.action == AndroidStoragePermission.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
 	assert(AndroidStoragePermission.FLAG_ACTIVITY_NEW_TASK in context_intent.flags)
+
+	# SDK_INT == 0 かつ isExternalStorageManager が非真偽・非整数 (null) なら Android 10 以下へフォールバックする
+	activity.started_intents.clear()
+	context.started_intents.clear()
+	version.SDK_INT = 0
+	env.external_storage_manager = null
+	AndroidStoragePermission._test_granted_permissions = PackedStringArray()
+	assert(not AndroidStoragePermission.has_external_storage_access())
+	AndroidStoragePermission._test_granted_permissions = PackedStringArray([
+		AndroidStoragePermission.PERMISSION_READ_EXTERNAL_STORAGE,
+	])
+	assert(AndroidStoragePermission.has_external_storage_access())
+	AndroidStoragePermission._test_granted_permissions = PackedStringArray()
+	var fallback_requested := []
+	AndroidStoragePermission._test_request_permission_hook = func(permission: String) -> void:
+		fallback_requested.append(permission)
+	assert(AndroidStoragePermission.request_external_storage_access())
+	assert(fallback_requested == [AndroidStoragePermission.PERMISSION_READ_EXTERNAL_STORAGE])
+	assert(activity.started_intents.is_empty() and context.started_intents.is_empty())
 
 
 func _test_android_10_or_older() -> void:

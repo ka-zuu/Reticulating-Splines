@@ -130,16 +130,21 @@ static func _call_once(jni: Object, object: Object, method: String, arguments :=
 	return result.value if bool(result.ok) else null
 
 
+static func _wrap_class(jni: Object, class_name_str: String) -> Object:
+	if jni == null:
+		return null
+
+	var wrapped: Variant = jni.call("wrap", class_name_str)
+	return wrapped if wrapped is Object else null
+
+
 static func _android_api_level(jni: Object) -> int:
-	var version_obj: Variant = _call_once(jni, jni, "wrap", ["android.os.Build$VERSION"])
+	var version_obj := _wrap_class(jni, "android.os.Build$VERSION")
 
-	if not version_obj is Object:
+	if version_obj == null:
 		return 0
 
-	var sdk: Variant = (version_obj as Object).get("SDK_INT")
-
-	if jni != null and jni.call("get_exception") != null:
-		return 0
+	var sdk: Variant = version_obj.get("SDK_INT")
 
 	if sdk is int and sdk > 0:
 		return sdk
@@ -148,15 +153,16 @@ static func _android_api_level(jni: Object) -> int:
 
 
 static func _query_external_storage_manager(jni: Object) -> Dictionary:
-	var env_obj: Variant = _call_once(jni, jni, "wrap", ["android.os.Environment"])
+	var env_obj := _wrap_class(jni, "android.os.Environment")
 
-	if not env_obj is Object:
+	if env_obj == null:
 		return {"ok": false, "granted": false}
 
-	var res := _call_result(jni, env_obj as Object, "isExternalStorageManager")
+	var res := _call_result(jni, env_obj, "isExternalStorageManager")
 
-	if bool(res.ok) and res.value is bool:
-		return {"ok": true, "granted": res.value}
+	# Godot の JavaClassWrapper は JNI の jboolean を int (0/1) で返すため bool と int の両方を受け入れる
+	if bool(res.ok) and (res.value is bool or res.value is int):
+		return {"ok": true, "granted": bool(res.value)}
 
 	return {"ok": false, "granted": false}
 
@@ -180,8 +186,8 @@ static func _open_all_files_access_settings() -> bool:
 	if jni == null or runtime == null:
 		return false
 
-	var activity_var: Variant = _call_once(jni, runtime, "getActivity")
-	var context_var: Variant = _call_once(jni, runtime, "getApplicationContext")
+	var activity_var: Variant = runtime.call("getActivity")
+	var context_var: Variant = runtime.call("getApplicationContext")
 	var activity: Object = activity_var if activity_var is Object else null
 	var context: Object = context_var if context_var is Object else null
 	var launcher: Object = activity if activity != null else context
@@ -196,17 +202,15 @@ static func _open_all_files_access_settings() -> bool:
 		package_res = _call_result(jni, context, "getPackageName")
 		package_name = str(package_res.value) if bool(package_res.ok) and package_res.value != null else ""
 
-	var intent_var: Variant = _call_once(jni, jni, "wrap", ["android.content.Intent"])
-	var uri_var: Variant = _call_once(jni, jni, "wrap", ["android.net.Uri"])
+	var intent_class := _wrap_class(jni, "android.content.Intent")
+	var uri_class := _wrap_class(jni, "android.net.Uri")
 
-	if not intent_var is Object:
+	if intent_class == null:
 		return false
 
-	var intent_class := intent_var as Object
-
 	# まず対象アプリ専用の「すべてのファイルへのアクセス」設定画面を開く
-	if not package_name.is_empty() and uri_var is Object:
-		var uri: Variant = _call_once(jni, uri_var as Object, "parse", ["package:" + package_name])
+	if not package_name.is_empty() and uri_class != null:
+		var uri: Variant = _call_once(jni, uri_class, "parse", ["package:" + package_name])
 		var app_intent_var: Variant = _call_once(jni, intent_class, "Intent", [ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION])
 
 		if uri != null and app_intent_var is Object:

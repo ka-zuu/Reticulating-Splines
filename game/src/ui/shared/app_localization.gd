@@ -8,7 +8,7 @@ extends RefCounted
 ## the Hangul and Japanese glyphs. It is a fallback of the interface fonts, so
 ## Latin text keeps its usual font.
 
-const DEFAULT := "en"
+const DEFAULT := "ja"
 # language code -> name in that language. Each code other than English has a
 # translation in res://assets/localization
 const LANGUAGES: Dictionary[String, String] = {

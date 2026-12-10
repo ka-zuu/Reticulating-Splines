@@ -107,6 +107,7 @@ func _ready() -> void:
 	for code in AppLocalization.codes():
 		language_selector.add_item(AppLocalization.LANGUAGES[code])
 
+	language_selector.select(AppLocalization.codes().find(AppLocalization.DEFAULT))
 	language_selector.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	ui_scale_selector = %UiScaleSelector
 	translucent_menus_check = %TranslucentMenusCheck

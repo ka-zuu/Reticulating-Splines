@@ -4,7 +4,7 @@
 
 ### このフォークの主な追加・変更点
 
-- **日本語 UI・フォント対応**: UI 翻訳カタログ（`game/assets/localization/ja.po`）と日本語対応フォント（`Pretendard JP`）を同梱しています。
+- **日本語 UI・フォント対応**: UI 翻訳カタログ（`game/assets/localization/ja.po`）と日本語対応フォント（`Pretendard JP`）を同梱し、初期言語を日本語（`ja`）に設定しています。
 - **原作日本語版データの取り込み対応**: Shift_JIS（CP932）でエンコードされた原作データや新聞テキストの読み込み・取り込みに対応しています。
 - **Android ARM64 ビルド自動化と外部ストレージ権限**: GitHub Actions から ARM64 デバッグ APK をビルドできるワークフロー（`.github/workflows/rs-android.yml`）を追加し、共有ストレージ上の原作データを取り込めるよう外部ストレージ読み取り権限（`READ_EXTERNAL_STORAGE` / `MANAGE_EXTERNAL_STORAGE`）を付与しています。
 

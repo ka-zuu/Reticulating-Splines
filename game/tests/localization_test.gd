@@ -25,6 +25,10 @@ func _run() -> void:
 			var text := PopulationWindowControl.indicator_text(workforce, mode)
 			assert(not "%d" in text and (language == "en" or not "Work Force" in text),
 				"Translate workforce templates before substituting the numbers")
+	AppLocalization.select(AppLocalization.DEFAULT)
+	assert(TranslationServer.get_locale() == "ja")
+	assert(tr("Water Pipes") != "Water Pipes")
+	assert(tr("Would you like to import SimCity 2000 data?") != "Would you like to import SimCity 2000 data?")
 	AppLocalization.select(previous)
 
 	AppLocalization.select("ko")
@@ -52,10 +56,10 @@ func _run() -> void:
 		for character in "水発電所水道管消防署道路都市市長日本語あいうえおアイウエオ":
 			assert(_has_char(font, character.unicode_at(0)), "%s has no Japanese glyph %s" % [font, character])
 
-	# The setting keeps its value. An unknown language is English.
+	# 設定値は保持され、未知の言語コードはデフォルトの日本語にフォールバックする
 	var path := "user://localization-test-%d.cfg" % OS.get_process_id()
 	DirAccess.remove_absolute(path)
-	assert(AppSettingsStore.load_values(path).ui_language == "en")
+	assert(AppSettingsStore.load_values(path).ui_language == "ja")
 	var preferences := AppPreferences.new()
 	preferences.ui_language = "ko"
 	preferences.default_mayor_name = "한글 시장"
@@ -67,11 +71,12 @@ func _run() -> void:
 	assert(AppSettingsStore.save_values(0.5, 0.5, false, path, preferences.save_options()) == OK)
 	saved = AppSettingsStore.load_values(path)
 	assert(saved.ui_language == "ja" and saved.default_mayor_name == "山田市長")
-	assert(AppLocalization.normalize("xx") == "en")
+	assert(AppLocalization.normalize("xx") == "ja")
 
 	var dialog := preload("res://src/ui/settings/app_settings_dialog.tscn").instantiate() as AppSettingsDialog
 	root.add_child(dialog)
 	assert(dialog.language_selector.item_count == AppLocalization.LANGUAGES.size())
+	assert(dialog.selected_values().ui_language == "ja")
 
 	for index in AppLocalization.codes().size():
 		dialog.language_selector.select(index)

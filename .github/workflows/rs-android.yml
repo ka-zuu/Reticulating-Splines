@@ -45,7 +45,7 @@ jobs:
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           ndk="$sdk/ndk/28.1.13356709"
           if [ ! -d "$ndk" ]; then
-            yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.1.13356709"
+            (yes || true) | "$sdk/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.1.13356709"
           fi
           echo "ANDROID_SDK_PATH=$sdk" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
